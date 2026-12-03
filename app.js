@@ -4703,7 +4703,8 @@
     $("#catalog").innerHTML = C.catalogo.map((it, i) => {
       if (catFilter !== "Todos" && it.categoria !== catFilter) return "";
       const base = C.materiales[it.material];
-      const precio = base ? roundTo(it.desde * (priceKg(it.material) / base.precio_kg), 500) : it.desde;
+      // sin "desde": la pieza se muestra sin precio y el cliente pregunta por WhatsApp
+      const precio = it.desde == null ? null : base ? roundTo(it.desde * (priceKg(it.material) / base.precio_kg), 500) : it.desde;
       const media = gallery[i] || [];
       const k = Math.min(slideAt.get(i) || 0, media.length - 1);
       const vids = media.filter(isVideo).length, fotos = media.length - vids;
@@ -4725,8 +4726,8 @@
             <h3>${it.nombre}</h3>
             ${it.nota ? `<p class="card-note">${it.nota}</p>` : ""}
             <div class="card-foot">
-              <span class="card-price">desde ${money(precio)}</span>
-              <button type="button" class="btn btn-ghost btn-sm" data-order="${i}">Pedir</button>
+              <span class="card-price">${precio == null ? "A consultar" : `desde ${money(precio)}`}</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-order="${i}">${precio == null ? "Preguntar" : "Pedir"}</button>
             </div>
           </div>
         </article>`;
@@ -4760,7 +4761,7 @@
     const it = C.catalogo[i];
     const src = prefetchMedia(i);
     const link = `${location.origin}${location.pathname}#trabajo-${slug(it.nombre)}`;
-    const text = `¡Hola, ${C.negocio.nombre}! Me interesa «${it.nombre}» (${it.material}) de tus trabajos.${it.nota ? `\n(${it.nota})` : ""}\n${link}`;
+    const text = `¡Hola, ${C.negocio.nombre}! Me interesa «${it.nombre}» (${it.material}) de tus trabajos.${it.desde == null ? " ¿Qué precio tiene?" : ""}${it.nota ? `\n(${it.nota})` : ""}\n${link}`;
     sendWhatsApp(text, (src && mediaBlobs.get(src)) || null, `${slug(it.nombre)}.png`);
   }
 

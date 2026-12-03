@@ -414,6 +414,12 @@ window.CONFIG = {
   catalogo: [
     { nombre: "Cinnamoroll en la nube", categoria: "Figuras", material: "PLA", color: "#c9b48c", desde: 120000, forma: "box",
       nota: "18 cm, multicolor: figura beige, nube blanca y detalles en café.", media: ["trabajos/cinnamoroll-nube-1.jpg", "trabajos/cinnamoroll-nube-2.jpg", "trabajos/cinnamoroll-nube-3.jpg", "trabajos/cinnamoroll-nube-4.jpg", "trabajos/cinnamoroll-nube-5.jpg"] },
+    // sin "desde": se muestra "Precio a consultar" y el cliente pregunta por WhatsApp
+    { nombre: "Lámpara de litofanía", categoria: "Hogar", material: "PLA", color: "#e8b960", desde: null, forma: "box",
+      nota: "Tus fotos convertidas en luz: de 2 a 6 caras, tapa con tu mensaje, luz LED USB y caja de regalo opcional.",
+      media: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"].map((n) => `trabajos/lampara-litofania-${n}.jpg`) },
+    { nombre: "Identificador de apartamento", categoria: "Hogar", material: "PLA", color: "#1f3fbf", desde: 9000, forma: "box",
+      nota: "Precio por unidad. Dos colores (fondo y letras) con el número de tu apartamento.", media: ["trabajos/identificador-apartamento-1.jpg", "trabajos/identificador-apartamento-2.jpg", "trabajos/identificador-apartamento-3.jpg"] },
     { nombre: "Pato Lucas Batman", categoria: "Figuras", material: "PLA", color: "#1a1a1a", desde: 99000, forma: "box",
       nota: "Precio de la figura. La vitrina con la ciudad se vende por separado.", media: ["trabajos/pato-lucas-batman-vitrina-1.jpg", "trabajos/pato-lucas-batman-vitrina-2.jpg", "trabajos/pato-lucas-batman-vitrina-3.jpg", "trabajos/pato-lucas-batman-vitrina-4.jpg", "trabajos/pato-lucas-batman-vitrina-5.jpg"] },
     { nombre: "Lámpara Flor de la Vida", categoria: "Hogar", material: "PLA", color: "#1a1a1a", desde: 65000, forma: "cylinder", media: ["trabajos/lampara-flor-de-la-vida-1.jpg", "trabajos/lampara-flor-de-la-vida-2.jpg", "trabajos/lampara-flor-de-la-vida-3.jpg", "trabajos/lampara-flor-de-la-vida-4.jpg", "trabajos/lampara-flor-de-la-vida-5.jpg", "trabajos/lampara-flor-de-la-vida-6.jpg"] },
