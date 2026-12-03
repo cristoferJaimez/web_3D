@@ -412,6 +412,8 @@ window.CONFIG = {
   ],
 
   catalogo: [
+    { nombre: "Cinnamoroll en la nube", categoria: "Figuras", material: "PLA", color: "#c9b48c", desde: 120000, forma: "box",
+      nota: "18 cm, multicolor: figura beige, nube blanca y detalles en café.", media: ["trabajos/cinnamoroll-nube-1.jpg", "trabajos/cinnamoroll-nube-2.jpg", "trabajos/cinnamoroll-nube-3.jpg", "trabajos/cinnamoroll-nube-4.jpg", "trabajos/cinnamoroll-nube-5.jpg"] },
     { nombre: "Pato Lucas Batman", categoria: "Figuras", material: "PLA", color: "#1a1a1a", desde: 99000, forma: "box",
       nota: "Precio de la figura. La vitrina con la ciudad se vende por separado.", media: ["trabajos/pato-lucas-batman-vitrina-1.jpg", "trabajos/pato-lucas-batman-vitrina-2.jpg", "trabajos/pato-lucas-batman-vitrina-3.jpg", "trabajos/pato-lucas-batman-vitrina-4.jpg", "trabajos/pato-lucas-batman-vitrina-5.jpg"] },
     { nombre: "Lámpara Flor de la Vida", categoria: "Hogar", material: "PLA", color: "#1a1a1a", desde: 65000, forma: "cylinder", media: ["trabajos/lampara-flor-de-la-vida-1.jpg", "trabajos/lampara-flor-de-la-vida-2.jpg", "trabajos/lampara-flor-de-la-vida-3.jpg", "trabajos/lampara-flor-de-la-vida-4.jpg", "trabajos/lampara-flor-de-la-vida-5.jpg", "trabajos/lampara-flor-de-la-vida-6.jpg"] },
