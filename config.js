@@ -423,13 +423,5 @@ window.CONFIG = {
     { nombre: "Pato Lucas Batman", categoria: "Figuras", material: "PLA", color: "#1a1a1a", desde: 99000, forma: "box",
       nota: "Precio de la figura. La vitrina con la ciudad se vende por separado.", media: ["trabajos/pato-lucas-batman-vitrina-1.jpg", "trabajos/pato-lucas-batman-vitrina-2.jpg", "trabajos/pato-lucas-batman-vitrina-3.jpg", "trabajos/pato-lucas-batman-vitrina-4.jpg", "trabajos/pato-lucas-batman-vitrina-5.jpg"] },
     { nombre: "Lámpara Flor de la Vida", categoria: "Hogar", material: "PLA", color: "#1a1a1a", desde: 65000, forma: "cylinder", media: ["trabajos/lampara-flor-de-la-vida-1.jpg", "trabajos/lampara-flor-de-la-vida-2.jpg", "trabajos/lampara-flor-de-la-vida-3.jpg", "trabajos/lampara-flor-de-la-vida-4.jpg", "trabajos/lampara-flor-de-la-vida-5.jpg", "trabajos/lampara-flor-de-la-vida-6.jpg"] },
-    { nombre: "Maceta geométrica", categoria: "Hogar", material: "PLA", color: "#b6f23a", desde: 28000, forma: "ico", media: [], ejemplo: true },
-    { nombre: "Engranaje de repuesto", categoria: "Repuestos", material: "PETG", color: "#8a8d93", desde: 18000, forma: "gear", media: [], ejemplo: true },
-    { nombre: "Escultura paramétrica", categoria: "Arte", material: "PLA", color: "#d4a72c", desde: 45000, forma: "knot", media: [], ejemplo: true },
-    { nombre: "Organizador de escritorio", categoria: "Hogar", material: "PLA", color: "#1f6feb", desde: 35000, forma: "box", media: [], ejemplo: true },
-    { nombre: "Prototipo de carcasa", categoria: "Prototipos", material: "PETG", color: "#1b1b1f", desde: 60000, forma: "cylinder", media: [], ejemplo: true },
-    { nombre: "Anillo / dona decorativa", categoria: "Arte", material: "PLA", color: "#ff7a1a", desde: 15000, forma: "torus", media: [], ejemplo: true },
-    { nombre: "Pieza flexible", categoria: "Repuestos", material: "TPU", color: "#d7263d", desde: 22000, forma: "sphere", media: [], ejemplo: true },
-    { nombre: "Lámpara cónica", categoria: "Hogar", material: "PETG", color: "#cfe8ff", desde: 52000, forma: "cone", media: [], ejemplo: true },
   ],
 };
