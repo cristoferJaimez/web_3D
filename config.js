@@ -329,6 +329,8 @@ window.CONFIG = {
     TPU: {
       temp_boquilla: 230, temp_cama: 35,
       nombre: "TPU (flexible)", densidad: 1.21, precio_kg: 130000, importado: true,
+      flujo_max_mm3_s: 3.2,   // se imprime lento: caudal máximo del perfil "Generic TPU" de Bambu Studio (el PLA llega a 21)
+      ams: false,             // el AMS lite no maneja TPU: cada placa en TPU va en un solo color
       // Precio automático (ver README): enlaces de producto de tu proveedor
       fuentes: [],
       busqueda_ml: "filamento tpu 1kg 1.75",

@@ -29,6 +29,8 @@
     acabado: "uno", // uno | placas | pintado
     pintura: "basica",
     pieceColors: {}, // "placa:pieza" → color
+    plateMat: {}, // placa → material, si es distinto del general (p. ej. llantas en TPU)
+    plateColors: {}, // placa → color, dentro del material de esa placa
     notes: "", // observaciones del cliente para el pedido
     offPlates: new Set(), // placas que el cliente no quiere imprimir
     baseColor: 0, // color de las piezas sin pintar en multicolor
@@ -1622,6 +1624,7 @@
     viewer.viewKey = null;
     state.model = model;
     state.pieceColors = {};
+    resetPlates();
     state.offPlates = new Set();
     state.led.metros = null;
     const dz = state.designPend;
@@ -1954,12 +1957,12 @@
 
   // Colores del visor según el color de cada pieza
   function paintViews() {
-    const cols = C.materiales[state.mat].colores;
-    viewer.material.color.set(cols[colorOf(0, 0)].hex); // en multicolor, la paleta es el pincel: no tiñe la pieza
+    const hex = (i, j) => (colorsOf(i)[colorOf(i, j)] || colorsOf(i)[0]).hex; // cada placa con su material
+    viewer.material.color.set(hex(0, 0)); // en multicolor, la paleta es el pincel: no tiñe la pieza
     if (viewer.mesh && Array.isArray(viewer.mesh.material)) {
-      viewer.mesh.material.forEach((mt, j) => mt.color.set(cols[colorOf(0, j)].hex));
+      viewer.mesh.material.forEach((mt, j) => mt.color.set(hex(0, j)));
     }
-    (viewer.partMats || []).forEach((mats, i) => mats.forEach((mt, j) => mt.color.set(cols[colorOf(i, j)].hex)));
+    (viewer.partMats || []).forEach((mats, i) => mats.forEach((mt, j) => mt.color.set(hex(i, j))));
   }
 
   // Pintura con pincel: un color por cara, guardado en la malla original (el modelo o la placa del 3MF).
@@ -1968,18 +1971,20 @@
 
   // pinta (o borra) las caras dentro del radio del pincel que miran a la cámara
   function brushAt(hit) {
-    const mesh = hit.object, g = mesh.geometry, [root, map] = paintSrc(g), u = root.userData;
+    const mesh = hit.object, g = mesh.geometry, [root, map] = paintSrc(g), u = root.userData, plate = mesh.userData.part || 0;
+    if (oneFilament(matOf(plate))) return; // sin AMS no hay detalles en otro color
+    const tono = state.brush.tool === "borrar" ? -1 : brushColor(plate);
+    if (tono == null) return;
     if (!u.paint) u.paint = new Int8Array(root.attributes.position.count / 3).fill(-1);
     const pos = g.attributes.position.array, nrm = g.attributes.normal.array, nF = pos.length / 9;
     const p = mesh.worldToLocal(hit.point.clone()), cam = mesh.worldToLocal(viewer.camera.position.clone());
     const r2 = (state.brush.mm / mesh.scale.x) ** 2; // radio en mm reales → unidades del modelo
-    const val = state.brush.tool === "borrar" ? -1 : state.color;
     for (let f = 0, o = 0; f < nF; f++, o += 9) {
       const cx = (pos[o] + pos[o + 3] + pos[o + 6]) / 3, cy = (pos[o + 1] + pos[o + 4] + pos[o + 7]) / 3, cz = (pos[o + 2] + pos[o + 5] + pos[o + 8]) / 3;
       if ((cx - p.x) ** 2 + (cy - p.y) ** 2 + (cz - p.z) ** 2 > r2 && f !== hit.faceIndex) continue;
       // las caras de atrás no: el pincel no atraviesa paredes delgadas
       if (nrm[o] * (cam.x - cx) + nrm[o + 1] * (cam.y - cy) + nrm[o + 2] * (cam.z - cz) <= 0) continue;
-      u.paint[map ? map[f] : f] = val;
+      u.paint[map ? map[f] : f] = tono;
     }
     u.paintVer = (u.paintVer || 0) + 1;
     renderPaint();
@@ -1995,14 +2000,15 @@
 
   // Lo pintado se dibuja como una capa de triángulos de color encima de cada vista de la pieza
   function renderPaint() {
-    const on = state.acabado === "multi", cols = C.materiales[state.mat].colores;
     const meshes = [];
     if (viewer.mesh && viewer.mesh.visible) meshes.push(viewer.mesh);
     if (viewer.partsGroup) viewer.partsGroup.traverse((o) => o.userData.planes && meshes.push(o));
     const tint = new THREE.Color();
     for (const mesh of meshes) {
       const g = mesh.geometry, [root, map] = paintSrc(g), paint = root.userData.paint;
-      const key = on && paint ? `${root.userData.paintVer}|${state.mat}` : "";
+      const k = matOf(mesh.userData.part || 0), cols = C.materiales[k].colores;
+      const on = state.acabado === "multi" && !oneFilament(k);
+      const key = on && paint ? `${root.userData.paintVer}|${k}` : "";
       let ov = mesh.children.find((c) => c.userData.paint);
       if (ov && ov.userData.key === key) continue;
       if (ov) { mesh.remove(ov); ov.geometry.dispose(); ov.material.dispose(); }
@@ -2084,7 +2090,10 @@
       let j = 0;
       if (src.length > 1) j = Math.max(0, src.findIndex((pc) => hit.faceIndex >= pc.start && hit.faceIndex < pc.start + pc.count));
       if (!pieces.length) return;
-      state.pieceColors[`${i}:${j}`] = state.color;
+      const c = brushColor(i);
+      if (c == null) return;
+      if (oneFilament(matOf(i))) state.plateColors[i] = c; // la placa completa va en un solo filamento
+      else state.pieceColors[`${i}:${j}`] = c;
       renderSwatches();
       update();
     });
@@ -2394,8 +2403,8 @@
     return out.size ? out : null;
   }
 
-  function calcPart(pieces, h, paint) {
-    const mat = C.materiales[state.mat];
+  function calcPart(pieces, h, paint, matKey) {
+    const mat = C.materiales[matKey];
     const P = C.impresion, K = C.costos, M = C.multicolor;
     const noz = nozzle(), capa = layerHeight(), lw = noz.d * 1.05;
     const S = C.soportes;
@@ -2422,7 +2431,7 @@
       pc.grams = (pr / 1000) * mat.densidad;
       printed += pr;
       grams += pc.grams;
-      filamento += (pc.grams / 1000) * priceKg(state.mat) * (1 + pc.color.recargo);
+      filamento += (pc.grams / 1000) * priceKg(matKey) * (1 + pc.color.recargo);
     });
 
     // varios colores en la misma placa: en cada capa donde conviven, el AMS cambia de filamento.
@@ -2456,10 +2465,10 @@
     const last = pieces.reduce((a, pc) => (pc.maxY > a.maxY ? pc : a), pieces[0]).colorIdx;
 
     const meters = (grams / mat.densidad) * 1000 / FIL_AREA / 1000;
-    const flow = Math.min(capa * lw * noz.velocidad, P.flujo_max_mm3_s) * P.eficiencia; // mm³/s
+    const flow = Math.min(capa * lw * noz.velocidad * P.eficiencia, mat.flujo_max_mm3_s || Infinity, P.flujo_max_mm3_s * P.eficiencia); // mm³/s
     const layers = h / capa;
     if (lam && window.__laminado) Object.assign(lam, { supV: pieces.reduce((a, pc) => a + pc.supVol, 0), supA: pieces.reduce((a, pc) => a + pc.supArea, 0) });
-    const hours = lam ? tiempoPlaca(lam, capa, supMm3) : (printed / flow + layers * P.seg_por_capa) / 3600;
+    const hours = lam ? tiempoPlaca(lam, capa, supMm3, mat.flujo_max_mm3_s) : (printed / flow + layers * P.seg_por_capa) / 3600;
     const color = mat.colores[pieces[0].colorIdx] || mat.colores[0];
     const kwh = hours * (C.energia.potencia_w / 1000);
     const energia = kwh * C.energia.precio_kwh;
@@ -2518,24 +2527,26 @@
   }
 
   // Tiempo de una placa: cada capa suma lo que tarda en hacer paredes, sólidos y relleno (segundos por mm
-  // de recorrido, calibrados con Bambu Studio) y nunca baja del tiempo mínimo de enfriamiento por capa
-  function tiempoPlaca(lam, h, supMm3) {
+  // de recorrido, calibrados con Bambu Studio) y nunca baja del tiempo mínimo de enfriamiento por capa.
+  // flujo: mm³/s que admite el material; los lentos (TPU) no pueden extruir a la velocidad del PLA
+  function tiempoPlaca(lam, h, supMm3, flujo) {
     const Lm = laminado(), d = state.infill / 100;
     let seg = Lm.seg_inicio + (Lm.seg_preparacion || 0) + (Lm.timelapse_seg_capa || 0) * lam.L;
     for (let l = 0; l < lam.L; l++) {
-      const t = (Lm.s_pared * lam.pared[l] + Lm.s_solido * lam.solido[l] + Lm.s_relleno * lam.ralo[l] * d) / lam.lw
+      const lineas = (Lm.s_pared * lam.pared[l] + Lm.s_solido * lam.solido[l] + Lm.s_relleno * lam.ralo[l] * d) / lam.lw;
+      const minimo = flujo ? (h * (lam.pared[l] + lam.solido[l] + lam.ralo[l] * d)) / flujo : 0;
+      const t = Math.max(lineas, minimo)
         + Lm.s_contorno * lam.contorno[l] + Lm.s_voladizo * lam.voladizo[l] + Lm.s_isla * lam.islas[l] + Lm.seg_capa;
       seg += Math.max(t, Lm.seg_min_capa);
     }
-    seg += (Lm.s_soporte * supMm3) / (h * lam.lw);
+    seg += Math.max((Lm.s_soporte * supMm3) / (h * lam.lw), flujo ? supMm3 / flujo : 0);
     if (window.__laminado) window.__laminado.push({ ...lam, pared: [...lam.pared], solido: [...lam.solido], ralo: [...lam.ralo], contorno: [...lam.contorno], islas: [...lam.islas], voladizo: [...lam.voladizo], supMm3, infill: state.infill, seg, supV: lam.supV, supA: lam.supA });
     return seg / 3600;
   }
 
   // gramos de soporte que necesita la forma de estas placas (con o sin el interruptor)
   function supportNeed(parts) {
-    const mm3 = parts.reduce((a, p) => a + p.r.pieces.reduce((b, pc) => b + pc.sopNeed, 0), 0);
-    return (mm3 / 1000) * C.materiales[state.mat].densidad;
+    return parts.reduce((a, p) => a + (p.r.pieces.reduce((b, pc) => b + pc.sopNeed, 0) / 1000) * C.materiales[p.mat].densidad, 0);
   }
 
   // Soporte árbol de una pieza (mm³): como en Bambu, crece con el área de pared en voladizo y con la
@@ -2553,16 +2564,68 @@
   const machineHour = () => C.maquina.costo / C.maquina.vida_util_horas + C.maquina.mantenimiento_hora;
   // color de la pieza j de la placa i (en "Multicolor"; si no, el color general)
   const colorOf = (i, j) => {
-    if (state.acabado !== "multi") return state.color;
+    const base = plateBase(i);
+    if (state.acabado !== "multi" || oneFilament(matOf(i))) return base;
     const c = state.pieceColors[`${i}:${j}`];
-    return c != null ? c : state.baseColor; // sin pintar: el color que había al activar multicolor
+    return c != null ? c : base; // sin pintar: el color que había al activar multicolor
   };
+  // Cada placa puede ir en otro material (p. ej. carrocería en PLA y llantas en TPU); si no, usa el general
+  const matOf = (i) => state.plateMat[i] || state.mat;
+  const colorsOf = (i) => C.materiales[matOf(i)].colores;
+  const shortMat = (k) => C.materiales[k].nombre.split(" (")[0];
+  const oneFilament = (k) => C.materiales[k].ams === false; // no pasa por el AMS: un solo color por placa
+  // mismo color en otro material, buscado por nombre (cada material tiene su propia lista); null si no lo hay
+  const sameColor = (k, color) => {
+    const i = color ? C.materiales[k].colores.findIndex((c) => c.nombre === color.nombre && !c.agotado) : -1;
+    return i < 0 ? null : i;
+  };
+  const plateBase = (i) => {
+    if (state.plateColors[i] != null) return state.plateColors[i];
+    const general = state.acabado === "multi" ? state.baseColor : state.color, k = matOf(i);
+    return k === state.mat ? general : sameColor(k, C.materiales[state.mat].colores[general]) ?? firstColor(k);
+  };
+  // color de la paleta llevado al material de la placa; si ese material no lo tiene, se avisa
+  function brushColor(i) {
+    const k = matOf(i), c = C.materiales[state.mat].colores[state.color];
+    if (k === state.mat) return state.color;
+    const same = sameColor(k, c);
+    if (same == null) toast(`${shortMat(k)} no está disponible en ${c.nombre.toLowerCase()}. Elige el color de esa placa en la lista de placas.`);
+    return same;
+  }
+  function resetPlates() { state.plateMat = {}; state.plateColors = {}; }
+  const ownPlates = () => Object.keys(state.plateMat).length + Object.keys(state.plateColors).length > 0;
+  // al cambiar el material de una placa, los colores que tenía (de la otra lista) ya no aplican
+  function setPlateMat(i, k) {
+    const antes = C.materiales[matOf(i)].colores[plateBase(i)], previo = colorsOf(i);
+    if (k === state.mat) delete state.plateMat[i]; else state.plateMat[i] = k;
+    delete state.plateColors[i];
+    const igual = sameColor(k, antes);
+    if (igual != null && igual !== plateBase(i)) state.plateColors[i] = igual;
+    Object.keys(state.pieceColors).filter((key) => key.startsWith(`${i}:`)).forEach((key) => {
+      const c = sameColor(k, previo[state.pieceColors[key]]);
+      if (c == null) delete state.pieceColors[key]; else state.pieceColors[key] = c;
+    });
+    // detalles pintados con el pincel: se conservan los colores que también existen en el material nuevo
+    const p = (state.lastParts || [])[i];
+    if (p && p.geo) {
+      const [root, map] = paintSrc(p.geo), paint = root.userData.paint;
+      if (paint) {
+        for (let f = 0, n = p.geo.attributes.position.count / 3; f < n; f++) {
+          const at = map ? map[f] : f;
+          if (paint[at] >= 0) paint[at] = sameColor(k, previo[paint[at]]) ?? -1;
+        }
+        root.userData.paintVer = (root.userData.paintVer || 0) + 1;
+      }
+    }
+  }
   const plateColor = (i) => colorOf(i, 0);
 
   function calculate() {
     const s = state.scale / 100, q = state.qty, K = C.costos, A = C.acabados;
     const hourCost = (min) => (min / 60) * K.mano_obra_hora;
     const base = packedParts(s) || computeParts(...splitCounts(s));
+    // si cambia el reparto (tamaño, dividir…), las placas ya no son las mismas: vuelven al material general
+    if (state.plateN !== base.length) { state.plateN = base.length; resetPlates(); }
     const allParts = base.map((p, i) => {
       const src = p.pieces && p.pieces.length ? p.pieces : [{ name: "", volume: p.vol, area: p.area, minY: p.minY, maxY: p.minY + p.h,
         supVol: p.supVol || 0, supArea: p.supArea || 0 }];
@@ -2573,7 +2636,9 @@
         base: pc.base ? pc.base.map((v) => v * s) : null,
         prof: pc.prof || null, sc: s, // perfil de capas para el laminado simulado
       }));
-      return { ...p, idx: i, label: p.label || i + 1, colorIdx: plateColor(i), r: calcPart(pieces, p.h * s, state.acabado === "multi" ? platePaint(p, s) : null) };
+      const mat = matOf(i);
+      return { ...p, idx: i, mat, label: p.label || i + 1, colorIdx: plateColor(i),
+        r: calcPart(pieces, p.h * s, state.acabado === "multi" && !oneFilament(mat) ? platePaint(p, s) : null, mat) };
     });
     for (const p of allParts) p.precio = roundTo(p.r.precio * q, K.redondeo);
     // placas que el cliente quitó del pedido (siempre queda al menos una)
@@ -2597,22 +2662,34 @@
     if (uniones) addExtra("ensamble", `Ensamble: ${uniones} ${uniones === 1 ? "unión" : "uniones"} (pegado y lijado)`, uniones * K.min_ensamble * q, uniones * K.insumos_ensamble * q);
     // cambios de color: dentro de cada placa (AMS) y entre placas que arrancan con otro filamento
     const M = C.multicolor;
-    const coloresUsados = new Set(parts.flatMap((p) => [...p.r.pieces.map((pc) => pc.colorIdx), ...p.r.paintColors])).size;
-    const dentro = parts.reduce((a, p) => a + p.r.cambios, 0) * q;
-    let entre = 0;
-    if (state.acabado === "multi") for (let i = 1; i < parts.length; i++) if (parts[i].r.first !== parts[i - 1].r.last) entre++;
-    entre *= q;
+    // Las placas del mismo material se imprimen seguidas; el cambio de un material a otro se cobra aparte.
+    const grupos = Object.keys(C.materiales).map((k) => ({ k, parts: parts.filter((p) => p.mat === k) })).filter((gr) => gr.parts.length);
+    for (const gr of grupos) {
+      gr.colores = [...new Set(gr.parts.flatMap((p) => [...p.r.pieces.map((pc) => pc.colorIdx), ...p.r.paintColors]))];
+      gr.dentro = gr.parts.reduce((a, p) => a + p.r.cambios, 0) * q;
+      gr.entre = gr.parts.slice(1).filter((p, i) => p.r.first !== gr.parts[i].r.last).length * q;
+      gr.grams = gr.parts.reduce((a, p) => a + p.r.grams, 0);
+      gr.filamento = gr.parts.reduce((a, p) => a + p.r.filamento, 0);
+    }
+    const coloresUsados = grupos.reduce((a, gr) => a + gr.colores.length, 0); // filamentos distintos del pedido
+    const dentro = grupos.reduce((a, gr) => a + gr.dentro, 0), entre = grupos.reduce((a, gr) => a + gr.entre, 0);
     const cambiosColor = dentro + entre;
     const purgaG = cambiosColor * M.purga_g_por_cambio;
     const horasCambio = (cambiosColor * M.seg_por_cambio) / 3600;
-    if (state.acabado === "multi" && (cambiosColor || coloresUsados > 1)) {
+    if (cambiosColor || coloresUsados > grupos.length) {
       const maquinaLuz = horasCambio * (machineHour() + (C.energia.potencia_w / 1000) * C.energia.precio_kwh);
-      const purga = (purgaG / 1000) * priceKg(state.mat);
+      const purga = grupos.reduce((a, gr) => a + (((gr.dentro + gr.entre) * M.purga_g_por_cambio) / 1000) * priceKg(gr.k), 0);
       // tu tiempo: preparar cada carrete extra y, sin AMS, cambiar el filamento a mano entre placas
-      const minutos = Math.max(0, coloresUsados - 1) * M.min_por_color_extra + (M.ams ? 0 : entre * A.min_cambio_filamento);
+      const minutos = Math.max(0, coloresUsados - grupos.length) * M.min_por_color_extra + (M.ams ? 0 : entre * A.min_cambio_filamento);
       addExtra("color",
-        `Cambios de color: ${cambiosColor} (${dentro} dentro de placas, ${entre} entre placas) · purga ${fmtG(purgaG)} · ${Math.round(horasCambio * 60)} min de máquina · ${coloresUsados} colores`,
+        `Cambios de color: ${cambiosColor} (${dentro} dentro de placas, ${entre} entre placas) · purga ${fmtG(purgaG)} · ${Math.round(horasCambio * 60)} min de máquina · ${coloresUsados} ${grupos.length > 1 ? "filamentos" : "colores"}`,
         minutos, purga + maquinaLuz);
+    }
+    // cada material adicional: descargar, purgar, cargar el otro y ajustar temperaturas
+    if (grupos.length > 1) {
+      const n = grupos.length - 1;
+      addExtra("material", `Cambio de material: ${grupos.map((gr) => shortMat(gr.k)).join(" → ")}`, n * A.min_cambio_filamento,
+        grupos.slice(1).reduce((a, gr) => a + (M.purga_g_por_cambio / 1000) * priceKg(gr.k), 0));
     }
     // pintura a mano según la superficie de la pieza
     const cm2 = parts.reduce((a, p) => a + p.area * s ** 2, 0) / 100;
@@ -2686,7 +2763,6 @@
     const envioPrecio = ship ? roundTo(ship.valor, K.redondeo) : 0;
     const total = Math.max(bruto - envioPrecio, roundTo(K.pedido_minimo, K.redondeo)) + envioPrecio;
 
-    const mat = C.materiales[state.mat], color = mat.colores[state.color];
     const t = (k) => sum((p) => p.r[k]) * q;
     const grams = sum((p) => p.r.grams), hours = sum((p) => p.r.hours);
     const exMin = extras.reduce((a, e) => a + e.minutos, 0);
@@ -2695,17 +2771,23 @@
     const margen = t("margen") + extras.reduce((a, e) => a + e.margen, 0);
     const exactos = t("filamento") + t("energia") + t("maquina") + manoObra + exIns + t("riesgo") + margen;
     const pct = (x) => `${Math.round(x * 100)}%`;
-    const colorTxt = coloresUsados > 1 ? ` · ${coloresUsados} colores` : color.recargo ? ` (+${pct(color.recargo)} color)` : "";
+    const colorTxt = (gr) => {
+      const c = C.materiales[gr.k].colores[gr.colores[0]];
+      return gr.colores.length > 1 ? ` · ${gr.colores.length} colores` : c.recargo ? ` (+${pct(c.recargo)} color)` : "";
+    };
+    // "PLA – Rojo", "PLA – multicolor (3 colores)" o "PLA – Rojo + TPU – Negro"
+    const materialTxt = grupos.map((gr) => `${C.materiales[gr.k].nombre} – ${gr.colores.length > 1 ? `multicolor (${gr.colores.length} colores)`
+      : C.materiales[gr.k].colores[gr.colores[0]].nombre}`).join(" + ");
     return {
       parts, allParts, extras, uniones, packed, total, s, cm2, costoProd: exactos - margen,
       // desglose del pedido completo (todas las unidades) para la hoja de control
       desglose: { filamento: t("filamento"), kwh: t("kwh"), energia: t("energia"), maquina: t("maquina"),
         minutos: t("minutos") + exMin, manoObra, insumos: exIns - (ship ? ship.valor : 0), reserva: t("riesgo"), margen,
-        envio: ship ? ship.valor : 0 }, minimo: total - bruto, colores: coloresUsados,
+        envio: ship ? ship.valor : 0 }, minimo: total - bruto, colores: coloresUsados, materiales: grupos.length, materialTxt,
       cambiosColor, purgaG, horasCambio,
       grams, meters: sum((p) => p.r.meters), hours: hours + horasCambio / q, layers: sum((p) => p.r.layers),
       lines: [
-        [`Filamento ${mat.nombre} · ${fmtG(grams * q)} a ${cop(priceKg(state.mat))}/kg${colorTxt}`, t("filamento")],
+        ...grupos.map((gr) => [`Filamento ${C.materiales[gr.k].nombre} · ${fmtG(gr.grams * q)} a ${cop(priceKg(gr.k))}/kg${colorTxt(gr)}`, gr.filamento * q]),
         [`Energía · ${dec(t("kwh"), 2)} kWh a ${cop(C.energia.precio_kwh)}/kWh`, t("energia")],
         [`Máquina (desgaste y mantenimiento) · ${fmtTime(hours * q)} a ${cop(machineHour())}/h`, t("maquina")],
         [`Mano de obra · ${Math.round(t("minutos") + exMin)} min a ${cop(K.mano_obra_hora)}/h`, manoObra],
@@ -2782,11 +2864,13 @@
     $("#dims").title = "Ancho × fondo × alto";
 
     const [vx, vy, vz] = C.maquina.volumen_mm;
-    const matSel = C.materiales[state.mat];
-    const grande = matSel.max_cm && Math.max(...dims) / 10 > matSel.max_cm;
+    // materiales con tamaño máximo (ASA): se revisa la pieza de cada placa
+    const ladoCm = (p) => (split ? Math.max(...(p.r.pieces.every((pc) => pc.dims.some(Boolean)) ? p.r.pieces.flatMap((pc) => pc.dims)
+      : [(p.b.x1 - p.b.x0) * s, (p.b.z1 - p.b.z0) * s, p.h * s])) : Math.max(...dims)) / 10;
+    const grande = r.parts.find((p) => C.materiales[p.mat].max_cm && ladoCm(p) > C.materiales[p.mat].max_cm);
     const sobreAms = C.multicolor.ams ? r.parts.filter((p) => p.r.colors > C.multicolor.max_colores) : [];
     if (grande) {
-      showWarn(`⚠ Tu pieza mide ${cm(Math.max(...dims))} cm. ${matSel.nota} Elige otro material (PETG resiste exteriores) o reduce el tamaño.`);
+      showWarn(`⚠ ${split ? `La pieza de la placa ${grande.label}` : "Tu pieza"} mide ${cm(ladoCm(grande) * 10)} cm. ${C.materiales[grande.mat].nota} Elige otro material (PETG resiste exteriores) o reduce el tamaño.`);
     } else if (sobreAms.length) {
       const n = sobreAms.map((p) => p.label || r.parts.indexOf(p) + 1).join(", ");
       showWarn(`⚠ La placa ${n} tiene más de ${C.multicolor.max_colores} colores y el AMS lite solo carga ${C.multicolor.max_colores}. Usa máximo ${C.multicolor.max_colores} colores por placa.`);
@@ -2841,55 +2925,67 @@
 
     const multi = state.acabado === "multi";
     const mode = $("#r-mode");
-    mode.textContent = r.colores > 1 ? `multicolor · ${r.colores} colores` : state.acabado === "pintado" ? "un color + pintado a mano" : "un solo color";
+    mode.textContent = r.materiales > 1 ? `${r.materiales} materiales · ${r.colores} filamentos` : r.colores > 1 ? `multicolor · ${r.colores} colores` : state.acabado === "pintado" ? "un color + pintado a mano" : "un solo color";
     mode.className = "mode-tag" + (r.colores > 1 ? " multi" : "");
     $("#paint-hint").hidden = !multi;
     viewer.el.classList.toggle("painting", multi);
 
+    $("#mat-plates").hidden = !split;
     const plates = $("#plates");
     const hasPieces = r.parts.some((p) => p.r.pieces.length > 1);
     const showList = split || r.extras.length > 0 || (multi && (hasPieces || split));
     plates.hidden = !showList;
     if (showList) {
-      const cols = C.materiales[state.mat].colores;
-      const options = (sel) => cols.map((c, k) =>
-        `<option value="${k}" ${k === sel ? "selected" : ""}>${c.nombre}${c.recargo ? ` (+${Math.round(c.recargo * 100)}%)` : ""}</option>`).join("");
-      // en multicolor: un selector por pieza (si la placa tiene una sola, va en la fila de la placa)
-      const picker = (i, p) => !multi || p.r.pieces.length > 1 ? "" : `
-          <select class="piece-color" data-key="${i}:0" aria-label="Color de la placa ${p.label || i + 1}">${options(p.r.pieces[0].colorIdx)}</select>`;
-      const piecesBlock = (i, p) => !multi || p.r.pieces.length < 2 ? "" : `
+      const options = (sel, i) => colorsOf(i).map((c, k) =>
+        `<option value="${k}" ${k === sel ? "selected" : ""} ${c.agotado ? "disabled" : ""}>${esc(c.nombre)}${c.recargo ? ` (+${Math.round(c.recargo * 100)}%)` : ""}${c.agotado ? " · agotado" : ""}</option>`).join("");
+      const matOptions = (sel) => Object.keys(C.materiales).map((k) =>
+        `<option value="${k}" ${k === sel ? "selected" : ""} ${matAgotado(k) ? "disabled" : ""}>${esc(shortMat(k))}${matAgotado(k) ? " · agotado" : ""}</option>`).join("");
+      // en multicolor, una placa con varias piezas tiene un selector de color por pieza
+      const porPieza = (p) => multi && p.r.pieces.length > 1 && !oneFilament(p.mat);
+      // material y color de cada placa
+      const picker = (i, p) => `
+          <div class="plate-pick">
+            <label>Material<select class="plate-mat" data-plate="${i}" aria-label="Material de la placa ${p.label || i + 1}">${matOptions(p.mat)}</select></label>
+            ${porPieza(p) ? "" : `<label>Color<span class="plate-col"><span class="dot" style="background:${p.r.color.hex}"></span><select class="plate-color" data-plate="${i}" aria-label="Color de la placa ${p.label || i + 1}">${options(p.r.pieces[0].colorIdx, i)}</select></span></label>`}
+          </div>`;
+      const piecesBlock = (i, p) => !porPieza(p) ? "" : `
         <div class="pieces">
           ${p.r.pieces.map((pc, j) => `
           <label class="piece">
             <span class="dot" style="background:${pc.color.hex}"></span>
             <span class="pname" title="${pc.name} · ancho × fondo × alto">${pc.name || `Pieza ${j + 1}`} · ${fmtDims(pc.dims)} · ${fmtG(pc.grams * q)}</span>
-            <select class="piece-color" data-key="${i}:${j}" aria-label="Color de ${pc.name || `la pieza ${j + 1}`}">${options(pc.colorIdx)}</select>
+            <select class="piece-color" data-key="${i}:${j}" aria-label="Color de ${pc.name || `la pieza ${j + 1}`}">${options(pc.colorIdx, i)}</select>
           </label>`).join("")}
         </div>`;
       const colorInfo = (p) => p.r.cambios ? ` · ${p.r.colors} colores, ${p.r.cambios} cambios (purga ${fmtG(p.r.purgaG * q)})` : "";
+      // nombre de lo que va en la placa, para reconocer p. ej. las llantas
+      const plateName = (p) => {
+        const names = [...new Set(p.r.pieces.map((pc) => pc.name).filter(Boolean))];
+        return names.length ? `<strong class="plate-name" title="${esc(names.join(", "))}">${esc(names[0])}${names.length > 1 ? ` y ${names.length - 1} más` : ""}</strong>` : "";
+      };
       const rows = split ? r.allParts.map((p, i) => `
         <div class="plate${viewer.focus === i ? " active" : ""}${p.off ? " off" : ""}" data-focus="${i}">
-          <i style="${multi && p.r.colors === 1 ? `background:${p.r.color.hex};color:${contrast(p.r.color.hex)}` : ""}">${p.label || i + 1}</i>
-          <div><span>${fmtDims([(p.b.x1 - p.b.x0) * s, (p.b.z1 - p.b.z0) * s, p.h * s])} · ${fmtG(p.r.grams * q)} · ${fmtTime(p.r.hours * q)} · ${Math.round(p.r.layers)} capas${colorInfo(p)}</span>
-            <small class="pcost taller-only">Filamento ${money(p.r.filamento * q)} · Luz ${money(p.r.energia * q)} · Máquina ${money(p.r.maquina * q)} · Mano de obra ${money(p.r.manoObra * q)} · Reserva ${money(p.r.riesgo * q)} · Margen ${money(p.r.margen * q)}</small>${picker(i, p)}</div>
+          <i style="${p.r.colors === 1 ? `background:${p.r.color.hex};color:${contrast(p.r.color.hex)}` : ""}">${p.label || i + 1}</i>
+          <div>${plateName(p)}<span>${fmtDims([(p.b.x1 - p.b.x0) * s, (p.b.z1 - p.b.z0) * s, p.h * s])} · ${fmtG(p.r.grams * q)} · ${fmtTime(p.r.hours * q)} · ${Math.round(p.r.layers)} capas${colorInfo(p)}</span>
+            <small class="pcost taller-only">Filamento ${money(p.r.filamento * q)} · Luz ${money(p.r.energia * q)} · Máquina ${money(p.r.maquina * q)} · Mano de obra ${money(p.r.manoObra * q)} · Reserva ${money(p.r.riesgo * q)} · Margen ${money(p.r.margen * q)}</small>${p.off ? "" : picker(i, p)}</div>
           <div class="plate-end"><b>${p.off ? "—" : money(p.precio)}</b>
             <label class="toggle mini" title="Incluir en el pedido"><input type="checkbox" class="plate-on" data-plate="${i}" ${p.off ? "" : "checked"} ${!p.off && r.parts.length === 1 ? "disabled" : ""}><span></span></label></div></div>
           ${p.off ? "" : piecesBlock(i, p)}`).join("")
         : piecesBlock(0, r.parts[0]).replace('<div class="pieces">', `<div class="pieces"><h5>Color de cada pieza${colorInfo(r.parts[0])}</h5>`);
       const extras = r.extras.map((e) => `
-        <div class="plate extra ${e.key}"><i>${{ color: "◐", led: "💡", herrajes: "🔩", embalaje: "📦", presentacion: "🎁", exhibidor: "🏛", diseno: "✏", perso: "✍", envio: "🚚" }[e.key] || "+"}</i><div><span>${e.label}</span></div><b>${money(e.precio)}</b></div>`).join("");
+        <div class="plate extra ${e.key}"><i>${{ color: "◐", material: "⇄", led: "💡", herrajes: "🔩", embalaje: "📦", presentacion: "🎁", exhibidor: "🏛", diseno: "✏", perso: "✍", envio: "🚚" }[e.key] || "+"}</i><div><span>${e.label}</span></div><b>${money(e.precio)}</b></div>`).join("");
       const minimo = r.minimo > 0 ? `
         <div class="plate extra"><i>$</i><div><span>Ajuste a pedido mínimo</span></div><b>${money(r.minimo)}</b></div>` : "";
       const offN = r.allParts.length - r.parts.length;
       const head = split ? `Precio por placa${offN ? ` · imprimes ${r.parts.length} de ${r.allParts.length}` : ""}` : multi ? "Multicolor" : "Servicios adicionales";
-      plates.innerHTML = `<h4>${head}</h4>` + (split ? `<p class="hint plates-hint">Desactiva las placas que no quieras imprimir.</p>` : "") + rows + extras + minimo;
+      plates.innerHTML = `<h4>${head}</h4>` + (split ? `<p class="hint plates-hint">Elige el material y el color de cada placa (por ejemplo, las llantas en TPU). Desactiva las que no quieras imprimir.${
+        ownPlates() ? ` <button type="button" class="link plates-same">Usar ${esc(shortMat(state.mat))} y el mismo color en todas</button>` : ""}</p>` : "") + rows + extras + minimo;
     }
 
-    const mat = C.materiales[state.mat];
     const lines = [
       `¡Hola, ${C.negocio.nombre}! Quiero cotizar esta impresión:`,
       `• Archivo: ${state.model.name}`,
-      `• Material: ${mat.nombre} – ${r.colores > 1 ? `multicolor (${r.colores} colores)` : mat.colores[state.color].nombre}` +
+      `• Material: ${r.materialTxt}` +
         (state.acabado === "pintado" ? ` · pintado a mano (${C.acabados.pintura[state.pintura].nombre.toLowerCase()})` : ""),
       `• Boquilla ${dec(state.nozzle)} mm · Calidad ${C.calidades[state.calidad].toLowerCase()} (${dec(layerHeight())} mm) · Relleno ${state.infill} % · Escala ${state.scale} %`,
       `• Medidas: ${$("#dims").textContent}`,
@@ -2912,6 +3008,7 @@
     if (split) {
       r.parts.forEach((p, i) => {
         lines.push(`   – Placa ${p.label || i + 1}: ${fmtG(p.r.grams * q)}, ${fmtTime(p.r.hours * q)}` +
+          (r.materiales > 1 ? `, ${shortMat(p.mat)}` : "") +
           (r.colores > 1 ? `, ${[...new Set(p.r.pieces.map((pc) => pc.color.nombre))].join("/")}` : "") + `, ${cop(p.precio)}`);
         // colores de cada pieza, debajo de su placa (solo si la placa mezcla colores)
         if (r.colores > 1 && p.r.colors > 1) p.r.pieces.forEach((pc) => lines.push(`      · ${pc.name}: ${pc.color.nombre}`));
@@ -2944,7 +3041,10 @@
     box.replaceChildren(...Object.entries(C.materiales).map(([k, m]) => {
       const out = matAgotado(k);
       const b = chip(m.nombre + (out ? " · agotado" : ""), k === state.mat, () => {
-        state.mat = k; state.color = firstColor(k); state.pieceColors = {}; renderMaterials(); update();
+        // las placas con material propio lo conservan; las demás pasan al nuevo
+        Object.keys(state.plateColors).forEach((i) => { if (!state.plateMat[i]) delete state.plateColors[i]; });
+        Object.keys(state.plateMat).forEach((i) => { if (state.plateMat[i] === k) delete state.plateMat[i]; });
+        state.mat = k; state.color = state.baseColor = firstColor(k); state.pieceColors = {}; renderMaterials(); update();
       });
       b.disabled = out;
       return b;
@@ -3028,7 +3128,7 @@
       chip(n.nombre, k === state.pintura, () => { state.pintura = k; renderFinish(); update(); })
     ));
     const desc = {
-      uno: "Toda la pieza en el color elegido arriba, sin pintar.",
+      uno: "Todo en el color elegido arriba, sin pintar. Si tu pedido tiene varias placas, abajo puedes cambiar el material y el color de cada una.",
       multi: C.multicolor.ams
         ? `Cada pieza en su filamento. Elige un color arriba y toca la pieza en el visor, o usa la lista. Varios colores en la misma placa usan el AMS lite (máx. ${C.multicolor.max_colores}): cada cambio suma purga y tiempo.`
         : "Cada pieza en su filamento. Sin AMS, cada color de una placa se imprime en una tanda aparte.",
@@ -3193,6 +3293,7 @@
     $("#paint-all").onclick = () => {
       state.baseColor = state.color;
       state.pieceColors = {};
+      state.plateColors = {};
       renderSwatches();
       update();
     };
@@ -3209,7 +3310,9 @@
     renderQualities();
 
     // lista de placas: clic para enfocar en el visor; selector de color por placa
+    $("#go-plates").onclick = () => $("#plates").scrollIntoView({ behavior: "smooth", block: "start" });
     $("#plates").addEventListener("click", (e) => {
+      if (e.target.closest(".plates-same")) { resetPlates(); update(); return; }
       if (e.target.closest("select, label, input")) return;
       const row = e.target.closest(".plate[data-focus]");
       if (row) focusPlate(+row.dataset.focus === viewer.focus ? null : +row.dataset.focus);
@@ -3219,6 +3322,15 @@
       if (on) {
         const i = +on.dataset.plate;
         if (on.checked) state.offPlates.delete(i); else state.offPlates.add(i);
+        update();
+        return;
+      }
+      const pm = e.target.closest(".plate-mat"), pc = e.target.closest(".plate-color");
+      if (pm) { setPlateMat(+pm.dataset.plate, pm.value); update(); return; }
+      if (pc) {
+        // en multicolor, el color de la placa reemplaza el que se le hubiera puesto a su pieza
+        delete state.pieceColors[`${pc.dataset.plate}:0`];
+        state.plateColors[pc.dataset.plate] = +pc.value;
         update();
         return;
       }
@@ -4185,7 +4297,8 @@
     const cols = C.materiales[state.mat].colores;
     const i = elegido ? cols.findIndex((c) => c.nombre === elegido.nombre && !c.agotado) : -1;
     state.color = i >= 0 ? i : firstColor(state.mat);
-    if (Object.keys(filas).length) state.pieceColors = {};
+    if (Object.keys(filas).length) { state.pieceColors = {}; state.plateColors = {}; state.baseColor = state.color; }
+    Object.keys(state.plateMat).forEach((i) => { if (matAgotado(state.plateMat[i])) delete state.plateMat[i]; });
     renderMaterials();
     renderTallerAviso();
     if (taller.estado === "Vacaciones") pantallaPixel("vacaciones");
@@ -4312,8 +4425,8 @@
     const d = new Date(), pad = (n) => String(n).padStart(2, "0");
     const id = `HHH-${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-` +
       `${pad(d.getHours())}${pad(d.getMinutes())}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
-    const mat = C.materiales[state.mat], q = state.qty;
-    let material = `${mat.nombre} – ${r.colores > 1 ? `multicolor (${r.colores} colores)` : mat.colores[state.color].nombre}`;
+    const q = state.qty;
+    let material = r.materialTxt;
     if (state.acabado === "pintado") material += " · pintado a mano";
     if (state.led.on) material += " · LED";
     if (hardwareList().length) material += " · tornillería";
@@ -4503,7 +4616,7 @@
     const W = 1080, pad = 36, head = 210, foot = 64, gap = 16, info = 56;
     const tile = Math.floor((W - pad * 2 - (cols - 1) * gap) / cols);
     // servicios adicionales (LED, pintura, colores, ensamble, mínimo) para que la ficha cuadre con el total
-    const icons = { led: "💡", color: "◐", pintura: "🖌", ensamble: "✚", cambios: "◐", herrajes: "🔩", embalaje: "📦", presentacion: "🎁", exhibidor: "🏛", diseno: "✏", perso: "✍", envio: "🚚" };
+    const icons = { led: "💡", color: "◐", material: "⇄", pintura: "🖌", ensamble: "✚", cambios: "◐", herrajes: "🔩", embalaje: "📦", presentacion: "🎁", exhibidor: "🏛", diseno: "✏", perso: "✍", envio: "🚚" };
     const extraRows = r.extras.map((e) => [icons[e.key] || "+", e.label, e.precio]);
     if (r.minimo > 0) extraRows.push(["$", "Ajuste a pedido mínimo", r.minimo]);
     const rowH = 46, extrasH = extraRows.length ? 56 + extraRows.length * rowH : 0;
@@ -4514,7 +4627,6 @@
     cv.height = H;
     const g = cv.getContext("2d");
     const q = state.qty, s = r.s, sz = state.model.size;
-    const mat = C.materiales[state.mat];
 
     // fondo y encabezado
     g.fillStyle = "#08090c";
@@ -4527,8 +4639,7 @@
     g.fillText(`Cotización · ${new Date().toLocaleDateString("es-CO")}`, pad, 104);
     g.fillStyle = "#eceef2";
     g.font = "500 26px 'Space Grotesk', sans-serif";
-    const colTxt = r.colores > 1 ? `multicolor (${r.colores} colores)` : mat.colores[state.color].nombre;
-    g.fillText(`${state.model.name} · ${mat.nombre} ${colTxt}`.slice(0, 60), pad, 148);
+    g.fillText(`${state.model.name.length > 28 ? `${state.model.name.slice(0, 27)}…` : state.model.name} · ${r.materialTxt}`, pad, 148, W - pad * 2);
     g.fillStyle = "#8b909c";
     g.font = "400 20px 'JetBrains Mono', monospace";
     const dd = fmtDims([sz.x * s, sz.z * s, sz.y * s]);
@@ -4585,7 +4696,7 @@
       if (n > 1) {
         g.fillStyle = "#c6ff3d";
         g.font = "700 22px 'JetBrains Mono', monospace";
-        g.fillText(`PLACA ${p.label || i + 1}`, x + 16, y + 34);
+        g.fillText(`PLACA ${p.label || i + 1}${r.materiales > 1 ? ` · ${shortMat(p.mat)}` : ""}`, x + 16, y + 34);
       }
       const colors = [...new Map(p.r.pieces.map((pc) => [pc.color.hex, pc.color])).values()];
       colors.slice(0, 6).forEach((c, k) => {

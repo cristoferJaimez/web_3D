@@ -465,7 +465,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 4px; }
 .plate[data-focus]:hover { background: rgba(var(--fg-rgb), .06); }
 .plate.active { box-shadow: 0 0 0 1px var(--accent) inset; background: rgba(198, 255, 61, .06); }
 .plate > div { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
-.plate-color, .piece-color {
+.plate-color, .plate-mat, .piece-color {
   align-self: flex-start; max-width: 100%;
   background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   font: inherit; font-size: .78rem; padding: .25rem .4rem;
@@ -849,3 +849,15 @@ kbd { font-family: var(--mono); font-size: .8rem; padding: .05rem .4rem; border-
 .vac-txt button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #a23a72; }
 @keyframes vac-in { from { opacity: 0; } }
 .vacaciones.es-taller .vac-txt { margin-top: 20vh; }
+
+/* material y color de cada placa */
+.plate-name { font-size: .85rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plate-pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: .6rem; }
+.plate-pick label { min-width: 0; display: flex; flex-direction: column; gap: .2rem; font-size: .7rem; color: var(--muted); }
+.plate-pick select { width: 100%; min-width: 0; font-family: inherit; }
+.plate[data-focus] > i { box-shadow: 0 0 0 1px rgba(var(--fg-rgb), .3); }
+.plate .plate-col { display: flex; align-items: center; gap: .4rem; font-family: inherit; }
+.plate-col .dot { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(var(--fg-rgb), .35); }
+.plate.extra.material i { background: #2f855a; color: #fff; }
+.plates-same { font-size: inherit; }
+#plates { scroll-margin-top: 110px; }
