@@ -414,6 +414,8 @@ window.CONFIG = {
   ],
 
   catalogo: [
+    { nombre: "Moto Yamaha R15", categoria: "Vehículos", material: "PLA", color: "#d62828", desde: 102500, forma: "box",
+      nota: "Moto armada por piezas en rojo, gris, negro y blanco, con base de pista y soportes.", media: [1, 2, 3, 4, 5].map((n) => `trabajos/moto-yamaha-r15-${n}.jpg`) },
     { nombre: "Cinnamoroll en la nube", categoria: "Figuras", material: "PLA", color: "#c9b48c", desde: 120000, forma: "box",
       nota: "18 cm, multicolor: figura beige, nube blanca y detalles en café.", media: ["trabajos/cinnamoroll-nube-1.jpg", "trabajos/cinnamoroll-nube-2.jpg", "trabajos/cinnamoroll-nube-3.jpg", "trabajos/cinnamoroll-nube-4.jpg", "trabajos/cinnamoroll-nube-5.jpg"] },
     // sin "desde": se muestra "Precio a consultar" y el cliente pregunta por WhatsApp
