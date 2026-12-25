@@ -1,8 +1,8 @@
 {
-  "actualizado": "2026-12-24",
+  "actualizado": "2026-12-25",
   "trm": {
-    "valor": 3450.9,
-    "fecha": "2026-12-24",
+    "valor": 3386.6,
+    "fecha": "2026-12-25",
     "fuente": "datos.gov.co"
   },
   "energia": {
@@ -11,22 +11,22 @@
   },
   "materiales": {
     "PLA": {
-      "precio_kg": 89665,
+      "precio_kg": 88470,
       "fuente": "base + TRM",
       "muestras": 0
     },
     "PETG": {
-      "precio_kg": 100214,
+      "precio_kg": 98878,
       "fuente": "base + TRM",
       "muestras": 0
     },
     "TPU": {
-      "precio_kg": 137135,
+      "precio_kg": 135306,
       "fuente": "base + TRM",
       "muestras": 0
     },
     "ASA": {
-      "precio_kg": 121312,
+      "precio_kg": 119694,
       "fuente": "base + TRM",
       "muestras": 0
     }
