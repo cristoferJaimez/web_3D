@@ -1,12 +1,12 @@
 {
-  "actualizado": "2026-12-25",
+  "actualizado": "2026-12-26",
   "trm": {
     "valor": 3386.6,
     "fecha": "2026-12-25",
     "fuente": "datos.gov.co"
   },
   "energia": {
-    "precio_kwh": 884,
+    "precio_kwh": 885,
     "fuente": "tarifa 2026-08-01 + 6%/año"
   },
   "materiales": {
